@@ -66,14 +66,14 @@ jobs:
             "https://github.com/${WINE_REPO}/releases/download/${WINE_TAG}/${WINE_ASSET}"
           ls -la out/wine/
           file "out/wine/${WINE_ASSET}" || true
-      - name: Fetch FlareVK (latest-ci)
+      - name: Fetch FlareVK 25f0068 (pinned)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p out/flarevk
-          url=$(curl -s "https://api.github.com/repos/${FLAREVK_REPO}/releases/tags/${FLAREVK_TAG}" \
-            | grep -o '"browser_download_url": "[^"]*\.zip"' | head -1 | cut -d'"' -f4)
-          echo "FlareVK asset: $url"
-          curl -sL -o out/flarevk/flarevk.zip "$url"
-          cd out/flarevk && unzip -o -q flarevk.zip && ls -la
+          gh release download "$FLAREVK_TAG" -R "$FLAREVK_REPO" \
+            -p 'flarevk-27.0.0-devel-25f0068.zip' -D out/flarevk
+          cd out/flarevk && unzip -o -q flarevk-27.0.0-devel-25f0068.zip && ls -la
       - name: Package container + hashes
         run: |
           mkdir -p out/container
