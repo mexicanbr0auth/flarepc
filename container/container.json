@@ -1,0 +1,10 @@
+{
+  "name": "default-g57",
+  "preset": "presets/g57.json",
+  "wine": {"arch": "arm64ec", "libc": "bionic", "prefix": "prefix"},
+  "emulator": {"engine": "fex", "dll64": "libarm64ecfex.dll", "dll32": "libwow64fex.dll",
+               "registry": {"HKLM\\Software\\Microsoft\\Wow64\\amd64": "libarm64ecfex.dll",
+                            "HKLM\\Software\\Microsoft\\Wow64\\x86": "libwow64fex.dll"}},
+  "graphics": {"driver": "flarevk", "dxvk": "pandxvk-g57-arm64ec", "resolution": "1280x720"},
+  "drives": {"C:": "prefix/drive_c", "D:": "games"}
+}

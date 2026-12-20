@@ -1,0 +1,97 @@
+name: build-components
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: components-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  components:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load pinned versions
+        run: cat ci/versions.env >> "$GITHUB_ENV"
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake ninja-build meson glslang-tools zstd xz-utils file > /dev/null
+          pip install -q mako
+      - name: Toolchain llvm-mingw bylaws (pinned)
+        run: |
+          curl -sL -o /tmp/llvm-mingw.tar.xz "https://github.com/bylaws/llvm-mingw/releases/download/${LLVM_MINGW_TAG}/${LLVM_MINGW_ASSET}"
+          mkdir -p "$HOME/llvm-mingw"
+          tar -xJf /tmp/llvm-mingw.tar.xz -C "$HOME/llvm-mingw" --strip-components=1
+          echo "$HOME/llvm-mingw/bin" >> "$GITHUB_PATH"
+          "$HOME/llvm-mingw/bin/arm64ec-w64-mingw32-gcc" --version | head -1
+      - name: Build FEXCore DLLs (arm64ec + wow64)
+        run: |
+          git clone --depth 1 --branch "$FEX_TAG" https://github.com/FEX-Emu/FEX.git /tmp/fex
+          cd /tmp/fex && git submodule update --init --depth 1
+          export PATH="$HOME/llvm-mingw/bin:$PATH"
+          cmake -S . -B build-ec -GNinja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
+            -DENABLE_LTO=False -DMINGW_TRIPLE=arm64ec-w64-mingw32 \
+            -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False
+          cmake --build build-ec -j"$(nproc)" --target arm64ecfex
+          cmake -S . -B build-wow -GNinja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
+            -DENABLE_LTO=False -DMINGW_TRIPLE=aarch64-w64-mingw32 \
+            -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False
+          cmake --build build-wow -j"$(nproc)" --target wow64fex
+          mkdir -p "$GITHUB_WORKSPACE/out/fex"
+          cp build-ec/Bin/libarm64ecfex.dll build-wow/Bin/libwow64fex.dll "$GITHUB_WORKSPACE/out/fex/"
+          file "$GITHUB_WORKSPACE/out/fex/"*.dll
+      - name: Build DXVK ARM64EC (upstream; PanDXVK patches port pending)
+        run: |
+          git clone --depth 1 --branch "$DXVK_REF" "https://github.com/${DXVK_REPO}.git" /tmp/dxvk
+          cd /tmp/dxvk && git submodule update --init --depth 1 || true
+          export PATH="$HOME/llvm-mingw/bin:$PATH"
+          meson setup build-ec --cross-file "$GITHUB_WORKSPACE/ci/arm64ec-cross.txt" \
+            --buildtype release -Denable_dxgi=true -Denable_d3d9=true \
+            -Denable_d3d10=true -Denable_d3d11=true -Denable_tests=false || \
+          meson setup build-ec --cross-file "$GITHUB_WORKSPACE/ci/arm64ec-cross.txt" --buildtype release
+          ninja -C build-ec
+          mkdir -p "$GITHUB_WORKSPACE/out/dxvk"
+          find build-ec -name '*.dll' -exec cp {} "$GITHUB_WORKSPACE/out/dxvk/" \;
+          ls -la "$GITHUB_WORKSPACE/out/dxvk/"
+          file "$GITHUB_WORKSPACE/out/dxvk/"*.dll | head
+      - name: Fetch Wine/Proton ARM64EC bionic (pinned, LGPL source upstream)
+        run: |
+          mkdir -p out/wine
+          curl -sL -o "out/wine/${WINE_ASSET}" \
+            "https://github.com/${WINE_REPO}/releases/download/${WINE_TAG}/${WINE_ASSET}"
+          ls -la out/wine/
+          file "out/wine/${WINE_ASSET}" || true
+      - name: Fetch FlareVK (latest-ci)
+        run: |
+          mkdir -p out/flarevk
+          url=$(curl -s "https://api.github.com/repos/${FLAREVK_REPO}/releases/tags/${FLAREVK_TAG}" \
+            | grep -o '"browser_download_url": "[^"]*\.zip"' | head -1 | cut -d'"' -f4)
+          echo "FlareVK asset: $url"
+          curl -sL -o out/flarevk/flarevk.zip "$url"
+          cd out/flarevk && unzip -o -q flarevk.zip && ls -la
+      - name: Package container + hashes
+        run: |
+          mkdir -p out/container
+          cp -r container/* presets out/container/
+          cp LICENSE-NOTICES.md out/
+          (cd out && find . -type f -exec sha256sum {} \; | sort > SHA256SUMS)
+          cat out/SHA256SUMS
+          tar -cJf flarepc-components.tar.xz -C out .
+          sha256sum flarepc-components.tar.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flarepc-components
+          path: flarepc-components.tar.xz
+      - name: Publish rolling prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-components --yes --cleanup-tag || true
+          gh release create latest-components flarepc-components.tar.xz \
+            --prerelease --title "FlarePC components (CI)" \
+            --notes "FEX ${FEX_TAG} + PanDXVK-G57 ARM64EC + Proton ARM64EC bionic ${WINE_TAG} + FlareVK. Experimental, sem Box64."
