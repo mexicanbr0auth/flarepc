@@ -80,3 +80,14 @@ Jogo .exe x86-64
 - `presets/g57.json` — preset Mali-G57
 - `app/` — esqueleto Java nativo (container manager)
 - `ci/` — plano de build GitHub Actions
+
+## Estado CI (2026-12-19)
+
+Repo público com workflow `build-components` verde (run 50564098957):
+FEX FEX-2612.1 (libarm64ecfex + libwow64fex), DXVK upstream v3.2.1
+ARM64EC, Proton 11.0-3 ARM64EC bionic, FlareVK 25f0068 — pacote
+`flarepc-components.tar.xz` (~130 MB) na release `latest-components`
+com SHA256SUMS. PanDXVK-G57 1.10.3 não compila ARM64EC (intrinsics
+x86); port dos patches pro DXVK novo é trabalho futuro.
+Container mínimo em `container/` (config + layout); boot winecfg é
+o próximo marco, exige runtime no aparelho com autorização.
