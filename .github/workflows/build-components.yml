@@ -48,7 +48,7 @@ jobs:
       - name: Build DXVK ARM64EC (upstream; PanDXVK patches port pending)
         run: |
           git clone --depth 1 --branch "$DXVK_REF" "https://github.com/${DXVK_REPO}.git" /tmp/dxvk
-          cd /tmp/dxvk && git submodule update --init --depth 1 || true
+          cd /tmp/dxvk && git submodule update --init --recursive --depth 1
           export PATH="$HOME/llvm-mingw/bin:$PATH"
           meson setup build-ec --cross-file "$GITHUB_WORKSPACE/ci/arm64ec-cross.txt" \
             --buildtype release -Denable_dxgi=true -Denable_d3d9=true \
